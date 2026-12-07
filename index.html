@@ -203,6 +203,12 @@ footer{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:
       <div class="files" id="fileList"></div>
     </label>
     <div class="err" id="err" hidden></div>
+    <section class="sec" id="calLib" hidden aria-labelledby="calLibTitle">
+      <div class="libhead"><h2 id="calLibTitle">Från kalibratorn</h2><span class="note" id="calLibCount"></span></div>
+      <p class="note">Turer som Kalibrator-appen loggat på den här surfplattan, med både råa och kalibrerade värden. Öppna en tur och klicka <b>Spara tur</b> för att lägga den i Mina turer eller i molnet.</p>
+      <ul class="triplist" id="calLibList"></ul>
+      <button class="btn" id="calBack" type="button">Tillbaka till kalibratorn</button>
+    </section>
     <section class="sec" id="library" hidden aria-labelledby="libTitle">
       <div class="libhead"><h2 id="libTitle">Mina turer</h2><span class="note" id="libCount"></span></div>
       <p class="note" id="libLocalNote">Sparade turer ligger i den här webbläsaren på den här enheten. Logga in för att spara dem i molnet och se dem på alla enheter. Med <b>Ladda ner tur</b> får du en fil som kan dras in här igen.</p>
@@ -222,6 +228,12 @@ footer{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:
       <div class="eyebrow" id="hEyebrow"></div>
       <h1 id="hTitle"></h1>
       <div class="meta" id="hMeta"></div>
+      <div class="saverow" id="calBar" hidden>
+        <span class="note">Data från kalibratorn:</span>
+        <button class="btn sm" id="calUse" type="button">Kalibrerad</button>
+        <button class="btn sm" id="calRaw" type="button">Rå</button>
+        <label class="note" id="liveWrap" hidden><input type="checkbox" id="liveChk"> Följ live (uppdateras var 20:e sekund)</label>
+      </div>
       <div class="savebar">
         <label for="tripName" class="eyebrow">Namn på turen</label>
         <div class="saverow">
@@ -452,8 +464,18 @@ async function buildSeries(files, onProgress) {
   // source counts per pgn to pick primary source
   const cnt = {};
   for (const x of anchored) for (const r of x.p.recs) { const k = r.pgn + ':' + r.src; cnt[k] = (cnt[k] || 0) + 1; }
+  // Spruce Hill Calibrator: loggen har både råa givarvärden och kalibrerade (egen källadress).
+  let calSrc = null;
+  for (const x of anchored) for (const r of x.p.recs) if (r.pgn === 126996) { const v = DEC[126996](r.d); if (v && /calibrator/i.test(v.model)) { calSrc = r.src; break; } }
+  const useCal = G.YD_USE_CAL !== false;
   const best = {};
-  for (const k in cnt) { const [pg, s] = k.split(':').map(Number); if (!best[pg] || cnt[k] > cnt[pg + ':' + best[pg]]) best[pg] = s; }
+  for (const k in cnt) {
+    const [pg, s] = k.split(':').map(Number);
+    if (calSrc != null && s === calSrc) continue;
+    if (best[pg] == null || cnt[k] > cnt[pg + ':' + best[pg]]) best[pg] = s;
+  }
+  const calPgns = [];
+  if (calSrc != null) for (const k in cnt) { const [pg, s] = k.split(':').map(Number); if (s === calSrc && pg !== 126996) { calPgns.push(pg); if (useCal || best[pg] == null) best[pg] = calSrc; } }
   // AIS transceivers also send 129025/129026; prefer the non-AIS source if it is close in count
   const t0 = Math.min(...anchored.map(x => x.anchor + (x.p.recs[0]?.ms || 0)));
   const t1 = Math.max(...anchored.map(x => x.anchor + x.dur));
@@ -484,7 +506,7 @@ async function buildSeries(files, onProgress) {
         case 127257: if (primary) add('heel', i, v.roll); break;
         case 128267: if (primary) { add('depRaw', i, v.dep); meta.depthOffset = v.off; } break;
         case 130306:
-          if (v.ref === 2) { add('aws', i, v.ws); addAng('awa', i, v.wa); }
+          if (v.ref === 2) { if (calSrc == null || primary) { add('aws', i, v.ws); addAng('awa', i, v.wa); } }
           else if (v.ref === 0 || v.ref === 1) { addAng('busTwd', i, v.wa); busWind.g = v.ref; }
           break;
         case 128275: add('log', i, v.log); break;
@@ -525,7 +547,7 @@ async function buildSeries(files, onProgress) {
     rpm[i] = i - lri < 10 ? lr : null;
   }
   S.cols.mode = mode; S.cols.lock = lock; S.cols.rpm = acc.rpm || meta.pgns.has(127488) ? rpm : null;
-  S.devices = devices; S.meta = meta; S.busWindRef = busWind.g;
+  S.devices = devices; S.meta = meta; S.busWindRef = busWind.g; S.calSrc = calSrc; S.calPgns = calPgns; S.useCal = calSrc != null && useCal;
   derive(S);
   if (onProgress) onProgress(1);
   return S;
@@ -838,7 +860,7 @@ fileIn.addEventListener('change', () => load([...fileIn.files]));
 document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => { if (!drop.contains(e.target)) { e.preventDefault(); if (!$('landing').hidden) load([...e.dataTransfer.files]); } });
 $('btnNew').addEventListener('click', showLanding);
-function showLanding() { if (location.search) history.replaceState(null, '', location.pathname); stop(); $('app').hidden = true; $('topActions').hidden = true; $('landing').hidden = false; fileIn.value = ''; $('fileList').textContent = ''; $('err').hidden = true; renderLibrary(); window.scrollTo(0, 0); }
+function showLanding() { if (location.search) history.replaceState(null, '', location.pathname); stop(); $('app').hidden = true; $('topActions').hidden = true; $('landing').hidden = false; fileIn.value = ''; $('fileList').textContent = ''; $('err').hidden = true; renderLibrary(); if (typeof renderCalLib === 'function') { calFile = null; clearInterval(liveTimer); renderCalLib(); } window.scrollTo(0, 0); }
 
 /* ---------- trip library: local (IndexedDB) + cloud (Supabase) ---------- */
 let CUR = null; // {id|null, src:'local'|'cloud'|null, name, files:[{name,buf}], shared:bool}
@@ -1125,6 +1147,7 @@ function showErr(m) { const e = $('err'); e.textContent = m; e.hidden = false; }
 /* ---------- render ---------- */
 function render() {
   $('landing').hidden = true; $('app').hidden = false; $('topActions').hidden = false;
+  if (typeof calBarUpdate === 'function') calBarUpdate();
   const C = S.cols, N = S.N, sum = S.sum;
   const d0 = new Date(S.t0);
   $('hEyebrow').textContent = d0.toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + S.meta.files + ' fil' + (S.meta.files > 1 ? 'er' : '') + (S.skippedFiles.length ? ` (${S.skippedFiles.length} hoppades över)` : '');
@@ -1403,6 +1426,59 @@ function save(name, text, type) { const b = new Blob([text], { type }); const a 
 const stamp = () => new Date(S.t0).toISOString().slice(0, 16).replace(/[:T]/g, '-');
 $('btnCsv').addEventListener('click', () => save(`kolvatten-${stamp()}.csv`, YD.toCSV(S), 'text/csv'));
 $('btnGpx').addEventListener('click', () => save(`kolvatten-${stamp()}.gpx`, YD.toGPX(S), 'application/gpx+xml'));
+
+/* ---------- Kalibrator-appen: loggade turer, rå/kalibrerad och live ---------- */
+const KN_ = window.KolvNative || null;
+let calFile = null, liveTimer = null;
+const b64buf = b64 => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+function calList() { try { return JSON.parse(KN_.list()); } catch (e) { return []; } }
+function renderCalLib() {
+  if (!KN_) return;
+  const list = calList(), ul = $('calLibList'); $('calLib').hidden = false; ul.innerHTML = '';
+  $('calLibCount').textContent = list.length ? list.length + (list.length === 1 ? ' logg' : ' loggar') + ' · ' + nf(list.reduce((a, t) => a + t.size, 0) / 1048576, 1) + ' MB' : '';
+  if (!list.length) ul.innerHTML = '<li class="trip"><span class="note">Inga loggar än. Starta loggning med Logga-knappen i kalibratorns app.</span></li>';
+  for (const t of list) {
+    const li = document.createElement('li'); li.className = 'trip';
+    const m = t.name.match(/(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)/);
+    const when = m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) : new Date(t.mtime);
+    li.innerHTML = `<button class="trip-open" type="button"><span class="trip-name"></span><span class="trip-meta">${when.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', year: 'numeric' })} · ${when.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })}–${new Date(t.mtime).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })} · ${nf(t.size / 1048576, 2)} MB</span></button><div class="trip-act"></div>`;
+    li.querySelector('.trip-name').textContent = 'Logg ' + when.toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long' });
+    if (t.live) li.querySelector('.trip-name').insertAdjacentHTML('beforeend', '<span class="badge">loggar nu</span>');
+    li.querySelector('.trip-open').onclick = () => openCal(t.name, t.live);
+    const act = li.querySelector('.trip-act');
+    if (!t.live) { act.innerHTML = '<button class="btn sm" type="button">Ta bort</button>'; act.firstChild.onclick = () => { if (confirm('Ta bort loggen från surfplattan? Turer du sparat i Kölvatten finns kvar.')) { KN_.remove(t.name); renderCalLib(); } }; }
+    ul.appendChild(li);
+  }
+}
+async function openCal(name, live, quiet) {
+  const b = KN_.read(name); if (!b) { showErr('Loggen hittades inte.'); return; }
+  const keep = quiet && S ? idx : null, atEnd = quiet && S && idx >= S.N - 3;
+  const cur = quiet && CUR ? CUR : { id: null, src: null, name: null };
+  await analyse([{ name, buf: b64buf(b) }], cur, quiet);
+  calFile = name;
+  $('liveWrap').hidden = !live;
+  if (!quiet) $('liveChk').checked = !!live;
+  if (atEnd) seek(S.N - 1); else if (keep != null) seek(keep); else if (live) seek(S.N - 1);
+  setLive();
+}
+function setLive() {
+  clearInterval(liveTimer); liveTimer = null;
+  if (calFile && !$('liveWrap').hidden && $('liveChk').checked) liveTimer = setInterval(() => { if (!$('app').hidden && !playing) openCal(calFile, true, true).catch(() => {}); }, 20000);
+}
+function calBarUpdate() {
+  const on = S && S.calSrc != null; $('calBar').hidden = !on; if (!on) return;
+  $('calUse').classList.toggle('primary', S.useCal); $('calRaw').classList.toggle('primary', !S.useCal);
+}
+async function calSwitch(use) {
+  if (!CUR || !S || S.useCal === use) return;
+  window.YD_USE_CAL = use; const keep = idx;
+  await analyse(CUR.files, CUR, true); seek(keep);
+}
+$('calUse').addEventListener('click', () => calSwitch(true));
+$('calRaw').addEventListener('click', () => calSwitch(false));
+$('liveChk').addEventListener('change', setLive);
+$('calBack').addEventListener('click', () => KN_ && KN_.close());
+if (KN_) { renderCalLib(); const q = new URLSearchParams(location.search).get('app'); if (q) { const t = calList().find(x => x.name === q); openCal(q, t && t.live); } }
 openSharedFromUrl().then(done => { if (!done && !sb) renderLibrary(); });
 })();
 </script>
