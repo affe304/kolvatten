@@ -1478,6 +1478,13 @@ $('calUse').addEventListener('click', () => calSwitch(true));
 $('calRaw').addEventListener('click', () => calSwitch(false));
 $('liveChk').addEventListener('change', setLive);
 $('calBack').addEventListener('click', () => KN_ && KN_.close());
+// Inbäddad i Spruce Hill Calibrator: kalibratorn skickar en logg från sitt SD-kort som ArrayBuffer
+addEventListener('message', async e => {
+  const d = e.data; if (!d || d.type !== 'kolv-open' || !(d.buf instanceof ArrayBuffer)) return;
+  try { await analyse([{ name: String(d.name || 'kalibrator.DAT'), buf: d.buf }], { id: null, src: null, name: 'Logg ' + String(d.name || '') }); }
+  catch (err) { showErr('Kunde inte läsa loggen: ' + (err.message || err)); }
+});
+if (window.parent !== window) { try { window.parent.postMessage({ type: 'kolv-ready' }, '*'); } catch (e) {} }
 // Demo från kalibratorns webbdemo: ?demo laddar en simulerad tur med råa och kalibrerade värden
 if (!KN_ && /[?&]demo/.test(location.search)) (async () => {
   try { const r = await fetch('demo/kalibrator-demo.DAT'); if (!r.ok) throw new Error(r.status);
