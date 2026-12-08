@@ -1478,6 +1478,12 @@ $('calUse').addEventListener('click', () => calSwitch(true));
 $('calRaw').addEventListener('click', () => calSwitch(false));
 $('liveChk').addEventListener('change', setLive);
 $('calBack').addEventListener('click', () => KN_ && KN_.close());
+// Demo från kalibratorns webbdemo: ?demo laddar en simulerad tur med råa och kalibrerade värden
+if (!KN_ && /[?&]demo/.test(location.search)) (async () => {
+  try { const r = await fetch('demo/kalibrator-demo.DAT'); if (!r.ok) throw new Error(r.status);
+    await analyse([{ name: 'kalibrator-demo.DAT', buf: await r.arrayBuffer() }], { id: null, src: null, name: 'Demo: Spruce Hill Calibrator' }); }
+  catch (e) { showErr('Kunde inte ladda demoturen: ' + (e.message || e)); }
+})();
 if (KN_) { renderCalLib(); const q = new URLSearchParams(location.search).get('app'); if (q) { const t = calList().find(x => x.name === q); openCal(q, t && t.live); } }
 openSharedFromUrl().then(done => { if (!done && !sb) renderLibrary(); });
 })();
